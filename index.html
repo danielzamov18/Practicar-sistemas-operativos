@@ -22,6 +22,11 @@ td.name input{width:80px;font-weight:bold}
 td.g{cursor:pointer;width:34px}
 td.g.x{background:#eee;cursor:default}
 td.g.w{outline:2px solid #000;outline-offset:-2px;background:#fff}
+.gt{table-layout:fixed}
+.gt td,.gt th{min-width:0}
+.ar{border:none!important;height:auto!important;vertical-align:bottom;background:none}
+.ab{background:#444;color:#fff;border-radius:3px;font-size:12px;padding:2px 0;margin:0 2px;line-height:1.3}
+.aw{color:#444;font-size:16px;line-height:1.1}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .tab{padding:5px 10px;border:1px solid #888;background:#fff;border-radius:4px 4px 0 0;cursor:pointer;font-size:14px}
 .tab.on{background:#217346;color:#fff}
@@ -39,6 +44,20 @@ td.g.w{outline:2px solid #000;outline-offset:-2px;background:#fff}
   .pg .row{display:flex;gap:24px;align-items:flex-start}
   .pg td.g.w{border:2px solid #000}
 }
+.wrap{flex-wrap:wrap}
+.gw{flex-basis:100%;overflow-x:auto;padding-top:6px}
+.gt2{border-collapse:collapse;table-layout:fixed}
+.gt2 th{background:#000;color:#fff;font-size:17px;height:44px;border:1px solid #fff;width:48px}
+.gt2 th.lb,.gt2 td.lb{width:72px;font-weight:bold;font-size:17px}
+.gt2 td{border:1px solid #fff;height:42px;width:48px;font-size:20px;text-align:center}
+.gt2 tr.r0 td{background:#a6a6a6}
+.gt2 tr.r1 td{background:#d9d9d9}
+.gt2 td.g{cursor:pointer}
+.ab2{background:#555;color:#fff;border:2px solid #333;border-radius:3px;font-size:16px;width:38px;margin:0 auto;padding:4px 0}
+.aw2{color:#555;font-size:34px;line-height:1;text-shadow:0 0 0 #333}
+.arr{border-collapse:collapse;table-layout:fixed}
+.arr td{border:none;padding:0;height:auto;vertical-align:bottom;text-align:center;width:48px}
+.arr td.lb{width:72px}
 </style>
 </head>
 <body>
@@ -49,7 +68,7 @@ td.g.w{outline:2px solid #000;outline-offset:-2px;background:#fff}
   <label>Tiempo máx: <input type="number" id="maxT" min="1" max="60"></label>
   <button onclick="clearG()">Limpiar diagrama</button>
 </div>
-<p class="hint">Todo se guarda solo. Haz clic en una celda del diagrama: 1 clic = ejecución (color), 2 clics = espera (borde), 3 clics = vacío. También puedes escribir espera y respuesta a mano.</p>
+<p class="hint">Todo se guarda solo. Las flechas de arriba marcan cuándo llega cada proceso. Haz clic en una celda del diagrama: 1 clic pone una X, otro clic la quita. También puedes escribir espera y respuesta a mano.</p>
 <div class="wrap" id="sheet"></div>
 <div class="tabs" id="tabs"></div>
 <div class="bar" style="margin-top:12px">
@@ -81,7 +100,7 @@ function g(i,t){return (S.grid[i]&&S.grid[i][t])||0}
 function render(){
   document.getElementById('title').value=S.title;
   document.getElementById('maxT').value=S.maxT;
-  var h='<table class="box"><tr><th>proceso</th><th>t. llegada</th><th>t. ráfaga CPU</th></tr>';
+  var h='<table class="box"><tr><th>Proceso</th><th>Llegada (ms)</th><th>Tiempo de ejecución (ms)</th></tr>';
   S.procs.forEach(function(p,i){
     h+='<tr><td class="name" style="background:'+p.color+'"><input value="'+p.name+'" oninput="S.procs['+i+'].name=this.value">'+
     '</td><td><input type="number" min="0" value="'+p.arr+'" oninput="S.procs['+i+'].arr=+this.value"></td>'+
@@ -96,21 +115,29 @@ function render(){
     '<td><input type="number" value="'+p.resp+'" oninput="S.procs['+i+'].resp=this.value;avg()"></td></tr>';
   });
   h+='<tr><td id="aw"></td><td id="ar"></td></tr></table><div style="text-align:center;margin-top:2px"><b>promedio</b></div></div>';
-  h+='<table class="box"><tr>';
-  for(var t=0;t<=S.maxT;t++)h+='<th>'+t+'</th>';
+  h+='<div class="gw">'+gantt(S,true)+'</div>';
+  document.getElementById('sheet').innerHTML=h;
+  avg();renderTabs();persist();
+}
+function gantt(s,live){
+  var n=s.maxT+1,h='<table class="arr" style="width:'+(72+n*48)+'px"><tr><td class="lb"></td>';
+  for(var t=0;t<n;t++){
+    var l=[];
+    s.procs.forEach(function(p,i){if(+p.arr===t)l.push(i+1)});
+    h+='<td>'+(l.length?'<div class="ab2">'+l.join(',')+'</div><div class="aw2">&#9660;</div>':'')+'</td>';
+  }
+  h+='</tr></table><table class="gt2" style="width:'+(72+n*48)+'px"><tr><th class="lb">Tiempo</th>';
+  for(t=0;t<n;t++)h+='<th>'+t+'</th>';
   h+='</tr>';
-  S.procs.forEach(function(p,i){
-    h+='<tr>';
-    for(var t=0;t<=S.maxT;t++){
-      var v=g(i,t);
-      if(t==0)h+='<td class="g x"></td>';
-      else h+='<td class="g'+(v==2?' w':'')+'" style="'+(v==1?'background:'+p.color:'')+'" onclick="tog('+i+','+t+')"></td>';
+  s.procs.forEach(function(p,i){
+    h+='<tr class="r'+(i%2)+'"><td class="lb">'+esc(p.name)+'</td>';
+    for(var t=0;t<n;t++){
+      var v=(s.grid[i]&&s.grid[i][t])||0;
+      h+='<td class="g"'+(live?' onclick="tog('+i+','+t+')"':'')+'>'+(v==1?'X':'')+'</td>';
     }
     h+='</tr>';
   });
-  h+='</table>';
-  document.getElementById('sheet').innerHTML=h;
-  avg();renderTabs();persist();
+  return h+'</table>';
 }
 function avg(){
   var a=0,b=0,n=0,m=0;
@@ -124,7 +151,7 @@ function avg(){
 function r2(x){return Math.round(x*100)/100}
 function tog(i,t){
   if(!S.grid[i])S.grid[i]=[];
-  S.grid[i][t]=(g(i,t)+1)%3;render();
+  S.grid[i][t]=(g(i,t)+1)%2;render();
 }
 function addP(){
   var i=S.procs.length;
@@ -159,7 +186,7 @@ function pdf(){
   var h='';
   sheets.forEach(function(s){
     var a=0,b=0,n=0,m=0;
-    h+='<div class="pg"><h2>'+esc(s.title)+'</h2><div class="row"><table class="box"><tr><th>proceso</th><th>t. llegada</th><th>t. ráfaga CPU</th></tr>';
+    h+='<div class="pg"><h2>'+esc(s.title)+'</h2><div class="row"><table class="box"><tr><th>Proceso</th><th>Llegada (ms)</th><th>Tiempo de ejecución (ms)</th></tr>';
     s.procs.forEach(function(p){
       h+='<tr><td style="background:'+p.color+';font-weight:bold;width:80px">'+esc(p.name)+'</td><td>'+p.arr+'</td><td>'+p.burst+'</td></tr>';
     });
@@ -169,18 +196,7 @@ function pdf(){
       if(p.wait!==''){a+=+p.wait;n++}
       if(p.resp!==''){b+=+p.resp;m++}
     });
-    h+='<tr><td><b>'+(n?r2(a/n):'')+'</b></td><td><b>'+(m?r2(b/m):'')+'</b></td></tr></table><table class="box"><tr>';
-    for(var t=0;t<=s.maxT;t++)h+='<th>'+t+'</th>';
-    h+='</tr>';
-    s.procs.forEach(function(p,i){
-      h+='<tr>';
-      for(t=0;t<=s.maxT;t++){
-        var v=(s.grid[i]&&s.grid[i][t])||0;
-        h+='<td class="g'+(v==2?' w':'')+'" style="'+(v==1?'background:'+p.color:'')+'"></td>';
-      }
-      h+='</tr>';
-    });
-    h+='</table></div></div>';
+    h+='<tr><td><b>'+(n?r2(a/n):'')+'</b></td><td><b>'+(m?r2(b/m):'')+'</b></td></tr></table></div>'+gantt(s,false)+'</div>';
   });
   document.getElementById('print').innerHTML=h;
   window.print();
